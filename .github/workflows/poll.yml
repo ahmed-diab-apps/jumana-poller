@@ -1,7 +1,6 @@
 name: poll
 on:
-  schedule:
-    - cron: "*/5 * * * *"
+  # cron متوقف بقرار المالك: البوت شغال على webhook (Vercel). الريبو محفوظ كخطة احتياطية.
   workflow_dispatch:
     inputs:
       depth:
