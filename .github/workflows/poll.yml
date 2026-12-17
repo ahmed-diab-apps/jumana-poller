@@ -3,9 +3,16 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      depth:
+        description: "how many more runs to chain (0 = do not chain)"
+        required: false
+        default: "0"
 concurrency:
   group: jumana-poll
   cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
   poll:
     runs-on: ubuntu-latest
@@ -17,7 +24,9 @@ jobs:
           python-version: "3.11"
       - name: run poller
         env:
+          PYTHONUNBUFFERED: "1"
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           RUN_SECONDS: "240"
+          DEPTH: ${{ github.event.inputs.depth || '0' }}
         run: python poll.py

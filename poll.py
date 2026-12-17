@@ -18,6 +18,7 @@ STATE_REF = os.environ.get("STATE_REF", "tg-state")
 GH = os.environ["GH_TOKEN"].strip()
 TG = os.environ["TG_BOT_TOKEN"].strip()
 RUN_SECONDS = int(os.environ.get("RUN_SECONDS", "240"))
+DEPTH = int(os.environ.get("DEPTH", "0") or 0)
 OWNER_ID = int(os.environ.get("OWNER_ID", "6061232257"))
 API = "https://api.telegram.org/bot%s/"
 
@@ -77,6 +78,14 @@ def main():
                 svc.state.save()
             except Exception as exc:  # noqa: BLE001
                 print(json.dumps({"save_error": str(exc)[:200]}), flush=True)
+    if DEPTH > 0:
+        try:
+            from bot.gh import GitHub as _GH
+            _GH(token=GH).request("POST", "/repos/ahmed-diab-apps/jumana-poller/actions/workflows/poll.yml/dispatches",
+                                  {"ref": "main", "inputs": {"depth": str(DEPTH - 1)}})
+            print(json.dumps({"chained": DEPTH - 1}), flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(json.dumps({"chain_error": str(exc)[:200]}), flush=True)
     print(json.dumps({"done": True, "handled": handled}), flush=True)
 
 
