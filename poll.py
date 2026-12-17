@@ -1,39 +1,25 @@
-"""جومانا — long polling runner.
+"""جومانا — long polling runner (GitHub Actions).
 
-بيجيب كود البوت من الريبو الخاص (مش منشور هنا)، وبيشغّل getUpdates لفترة
-محددة. التوكنات كلها من GitHub Secrets.
+الكود هنا في الريبو العام ده نفسه (من غير أي سر). الحالة بتتحفظ في ريبو
+montage-bot الخاص على فرع tg-state، والتوكنات كلها من GitHub Secrets.
 """
-import io
 import json
 import os
 import sys
-import tarfile
 import time
 import urllib.parse
 import urllib.request
 
-BOT_REPO = os.environ.get("BOT_REPO", "ahmed-diab-apps/montage-bot")
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+
+STATE_REPO = os.environ.get("STATE_REPO", "ahmed-diab-apps/montage-bot")
+STATE_REF = os.environ.get("STATE_REF", "tg-state")
 GH = os.environ["GH_TOKEN"].strip()
 TG = os.environ["TG_BOT_TOKEN"].strip()
 RUN_SECONDS = int(os.environ.get("RUN_SECONDS", "240"))
 OWNER_ID = int(os.environ.get("OWNER_ID", "6061232257"))
 API = "https://api.telegram.org/bot%s/"
-
-
-def gh_get(url):
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + GH,
-                                               "Accept": "application/vnd.github+json",
-                                               "User-Agent": "jumana-poller"})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        return r.read()
-
-
-def fetch_bot_code(dest="/tmp/bot"):
-    os.makedirs(dest, exist_ok=True)
-    raw = gh_get("https://api.github.com/repos/%s/tarball/main" % BOT_REPO)
-    with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
-        tf.extractall(dest)
-    return os.path.join(dest, os.listdir(dest)[0])
 
 
 def call(method, params=None, timeout=40):
@@ -47,19 +33,16 @@ def call(method, params=None, timeout=40):
 
 
 def main():
-    root = fetch_bot_code()
-    sys.path.insert(0, root)
-    os.environ.setdefault("GITHUB_REPO", BOT_REPO)
     from bot.gh import GitHub
     from bot.store import GitHubStore
     from tg.service import TgService
 
-    store = GitHubStore(GitHub(token=GH), *BOT_REPO.split("/"), "tg-state", "state")
+    store = GitHubStore(GitHub(token=GH), *STATE_REPO.split("/"), STATE_REF, "state")
     ai_key = ""
     try:
         ai_key = ((store.get("tg/ai.json") or {}).get("key") or "").strip()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        print(json.dumps({"state_error": str(exc)[:200]}), flush=True)
     svc = TgService(token=TG, store=store, owner_id=OWNER_ID, owner_name="أحمد",
                     groq_key=ai_key, autostart=False, profile=False)
     started = time.time()
@@ -79,18 +62,21 @@ def main():
             print(json.dumps({"error": res.get("description") or res.get("error")}), flush=True)
             time.sleep(3)
             continue
-        for upd in res.get("result", []):
+        ups = res.get("result", [])
+        for upd in ups:
             offset = upd["update_id"] + 1
+            t0 = time.time()
             try:
                 svc.handle_update(upd)
                 handled += 1
+                print(json.dumps({"handled": upd["update_id"], "ms": int((time.time()-t0)*1000)}), flush=True)
             except Exception as exc:  # noqa: BLE001
-                print(json.dumps({"handle_error": str(exc)[:200]}), flush=True)
-        if handled:
+                print(json.dumps({"handle_error": str(exc)[:300]}), flush=True)
+        if ups:
             try:
                 svc.state.save()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                print(json.dumps({"save_error": str(exc)[:200]}), flush=True)
     print(json.dumps({"done": True, "handled": handled}), flush=True)
 
 
